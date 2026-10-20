@@ -7,6 +7,7 @@ import type StateCore from 'markdown-it/lib/rules_core/state_core.mjs'
 import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs'
 import type Token from 'markdown-it/lib/token.mjs'
 import { normalizeMarkdownTables } from './markdownTable'
+import { tableLayout } from './tableLayout'
 
 type MarkdownEnv = {
   baseDirectory?: string
@@ -32,6 +33,8 @@ const md = new MarkdownIt({
     }
   }
 })
+
+md.use(tableLayout)
 
 function renderMath(source: string, displayMode: boolean): string {
   try {

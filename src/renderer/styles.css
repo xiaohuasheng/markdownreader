@@ -1316,21 +1316,45 @@ button:focus-visible {
   color: inherit;
 }
 
+/* 滚动放在表格外层，避免块级 table 继续挤压中文短列。 */
+.markdown-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1.05em 0;
+}
+
+.markdown-table-scroll:focus-visible {
+  outline: 2px solid #2d6f7a;
+  outline-offset: 2px;
+}
+
 .markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 0.95em;
+}
+
+.markdown-table-scroll > table {
+  margin: 0;
+}
+
+/* 只读 HTML 表格没有 Markdown 布局信息，沿用原有滚动方式。 */
+.markdown-body table:not(.markdown-table-scroll > table) {
   display: block;
-  /* 宽表按内容自然展开，超出正文宽度时仅在表格内部横向滚动。 */
   width: max-content;
   max-width: 100%;
   overflow-x: auto;
-  border-collapse: collapse;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  font-size: 0.95em;
 }
 
 .markdown-body th,
 .markdown-body td {
   border: 1px solid rgba(57, 50, 43, 0.16);
   padding: 9px 12px;
+  box-sizing: content-box;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .markdown-body th {

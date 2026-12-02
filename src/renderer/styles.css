@@ -1557,3 +1557,103 @@ button:focus-visible {
     display: none;
   }
 }
+
+.markdown-body .markdown-table-edit {
+  margin: 1em 0 0;
+  padding: 6px 12px;
+  border: 1px solid #cbdad7;
+  border-radius: 7px;
+  background: #edf4f2;
+  color: #245b61;
+  font: 600 13px/1.4 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.markdown-table-edit + .markdown-table-scroll {
+  margin-top: 0.45em;
+}
+
+.table-editor {
+  width: min(1360px, calc(100vw - 44px));
+  max-width: none;
+  max-height: 88vh;
+  padding: 0;
+  border: 1px solid #d8d0c7;
+  border-radius: 14px;
+  background: #fbfaf8;
+  color: #292521;
+  box-shadow: 0 18px 60px #1a25243a;
+  font-family: system-ui, sans-serif;
+}
+
+.table-editor::backdrop {
+  background: #17262988;
+}
+
+.table-editor header,
+.table-editor footer {
+  padding: 14px 20px;
+}
+
+.table-editor h2 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+
+.table-editor p {
+  margin: 0;
+  font-size: 13px;
+  color: #62574a;
+}
+
+.table-editor__scroll {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.table-editor table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: auto;
+}
+
+.table-editor th,
+.table-editor td {
+  border-top: 1px solid #ded7ce;
+  border-right: 1px solid #ded7ce;
+  padding: 6px;
+  vertical-align: top;
+}
+
+.table-editor th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #efe9e1;
+}
+
+.table-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 190px;
+  padding: 8px;
+  border: 1px solid #d8d0c7;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.table-editor textarea:focus {
+  outline: 2px solid #2d6f7a;
+  outline-offset: -2px;
+}
+
+.table-editor footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid #ded7ce;
+}

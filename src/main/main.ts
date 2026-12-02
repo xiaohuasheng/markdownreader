@@ -1,5 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import { watch, type FSWatcher } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { resolveDocumentLink } from './documentLink'
+import { getLinkCopyItems } from './linkCopy'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { documentPathKey, DocumentWindowRegistry } from './documentWindow'
@@ -580,6 +583,36 @@ app.whenReady().then(() => {
     }
 
     await openMarkdownPath(recentPath, BrowserWindow.fromWebContents(event.sender))
+  })
+
+  ipcMain.handle('show-document-link-menu', (event, href: string, text: string) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || typeof href !== 'string' || !href || typeof text !== 'string') return
+    const sourcePath = documentWatches.get(window)?.filePath ?? ''
+    const menu = Menu.buildFromTemplate(getLinkCopyItems(sourcePath, href, text).map((item) => ({
+      label: item.label,
+      enabled: item.value !== null,
+      click: () => { if (item.value !== null) clipboard.writeText(item.value) }
+    })))
+    menu.popup({ window })
+  })
+
+  ipcMain.handle('open-document-link', async (event, href: string) => {
+    try {
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const sourcePath = window ? documentWatches.get(window)?.filePath : undefined
+      const target = resolveDocumentLink(sourcePath ?? '', href)
+      const info = await stat(target.path).catch(() => { throw new Error(`引用文档不存在或无法读取：${target.path}`) })
+      if (!info.isFile()) throw new Error('链接目标不是文件。')
+      await openMarkdownFile(target.path, window)
+      const openedWindow = findOpenDocumentWindow(target.path)
+      if (openedWindow && target.anchor) {
+        sendToRenderer(openedWindow, 'document-anchor-requested', { path: documentPathKey(target.path), anchor: target.anchor })
+      }
+      return { error: null }
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : '无法打开引用文档。' }
+    }
   })
 
   ipcMain.handle('read-markdown-file', async (event, filePath: string) => {

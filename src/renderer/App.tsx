@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
+import { bindDocumentLinkMenu, bindDocumentLinks, findDocumentAnchor, type DocumentAnchorRequest } from './documentLinks'
 import mermaid from 'mermaid'
+import { fitSequenceNotes } from './mermaidLayout'
 import { MermaidDiagramViewer } from './MermaidDiagramViewer'
 import type { MermaidDiagramSnapshot } from './MermaidDiagramViewer'
 import { getDocumentPreviewContent } from './documentPreview'
@@ -10,6 +12,8 @@ import {
   getEditorSearchMatchLineNumber
 } from './editorSearch'
 import { renderHtml, renderMarkdown } from './markdown'
+import { TableEditor } from './TableEditor'
+import { readEditableTable, type EditableTable } from './tableEditing'
 import {
   changePresentationFontSize,
   DEFAULT_PRESENTATION_FONT_SIZE,
@@ -299,7 +303,9 @@ function Reader({
   onSave,
   isPresentation,
   onPresentationModeChange,
-  isEmbedded = false
+  isEmbedded = false,
+  anchorRequest,
+  onLinkError
 }: {
   file: MarkdownFile
   draft: string
@@ -313,6 +319,8 @@ function Reader({
   isPresentation: boolean
   onPresentationModeChange: (enabled: boolean) => Promise<void>
   isEmbedded?: boolean
+  anchorRequest: DocumentAnchorRequest | null
+  onLinkError: (message: string) => void
 }): ReactElement {
   const isReadOnly = file.kind === 'html'
   const readerRef = useRef<HTMLElement>(null)
@@ -337,10 +345,12 @@ function Reader({
   const [presentationFontSize, setPresentationFontSize] = useState(DEFAULT_PRESENTATION_FONT_SIZE)
   const [isPresentationToolbarCollapsed, setIsPresentationToolbarCollapsed] = useState(false)
   const [presentationToolbarActivity, setPresentationToolbarActivity] = useState(0)
+  const [tableEdit, setTableEdit] = useState<{ path: string; table: EditableTable } | null>(null)
+  useEffect(() => setTableEdit(null), [file.path, mode])
   const previewContent = getDocumentPreviewContent(file.kind, file.content, draft)
   const html = useMemo(
-    () => (isReadOnly ? renderHtml(previewContent) : renderMarkdown(previewContent, file.directory)),
-    [file.directory, isReadOnly, previewContent]
+    () => (isReadOnly ? renderHtml(previewContent) : renderMarkdown(previewContent, file.directory, !isPresentation)),
+    [file.directory, isReadOnly, isPresentation, previewContent]
   )
   const editorSearchMatches = useMemo(
     () => findEditorSearchMatches(draft, searchQuery.trim()),
@@ -542,16 +552,22 @@ function Reader({
       }
 
       diagrams.forEach((diagram, index) => {
-        if (!diagram.querySelector('svg')) {
+        const svg = diagram.querySelector<SVGSVGElement>('svg')
+        if (!svg) {
           return
         }
 
+        fitSequenceNotes(svg)
         diagram.dataset.diagramInteractive = 'true'
         diagram.tabIndex = 0
         diagram.setAttribute('role', 'button')
         diagram.setAttribute('aria-label', `Open Mermaid diagram ${index + 1}`)
         diagram.setAttribute('title', 'Click to enlarge; scroll to zoom and drag to move')
       })
+      // 图表渲染会改变后续章节的位置，完成后再对齐一次目标章节。
+      if (anchorRequest?.path === file.path) {
+        findDocumentAnchor(preview!, anchorRequest.anchor)?.scrollIntoView({ block: 'start' })
+      }
     }
 
     // Mermaid 在已清理的 Markdown 提交到页面后生成 SVG，再补充查看器入口。
@@ -572,7 +588,7 @@ function Reader({
         diagram.removeAttribute('title')
       })
     }
-  }, [html, mode])
+  }, [html, mode, anchorRequest, file.path])
 
   useEffect(() => {
     const preview = previewRef.current
@@ -704,6 +720,39 @@ function Reader({
       })
     }
   }, [html, mode])
+
+  useEffect(() => {
+    const preview = previewRef.current
+    if (!preview || mode !== 'preview') return
+    return bindDocumentLinks(preview, async (href) => {
+      const result = await window.markdownReader.openDocumentLink(href)
+      if (result.error) throw new Error(result.error)
+      onLinkError('')
+    }, (anchor) => {
+      const target = findDocumentAnchor(preview, anchor)
+      if (!target) throw new Error(`未找到章节：${anchor}`)
+      target.scrollIntoView({ block: 'start' })
+      onLinkError('')
+    }, onLinkError)
+  }, [html, mode, file.path, onLinkError])
+
+  useEffect(() => {
+    const preview = previewRef.current
+    if (!preview || mode !== 'preview') return
+    return bindDocumentLinkMenu(preview, window.markdownReader.showDocumentLinkMenu, onLinkError)
+  }, [html, mode, onLinkError])
+
+  useEffect(() => {
+    if (mode !== 'preview' || !anchorRequest || anchorRequest.path !== file.path) return
+    const frame = requestAnimationFrame(() => {
+      const preview = previewRef.current
+      if (!preview) return
+      const target = findDocumentAnchor(preview, anchorRequest.anchor)
+      if (target) target.scrollIntoView({ block: 'start' })
+      else onLinkError(`未找到章节：${anchorRequest.anchor}`)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [html, mode, file.path, anchorRequest, onLinkError])
 
   useEffect(() => {
     if (!showsOutline) {
@@ -1073,6 +1122,21 @@ function Reader({
             </div>
           )}
         </div>
+        {mode === 'preview' && !isPresentation && tableEdit && tableEdit.path === file.path && (
+          <TableEditor
+            table={tableEdit.table}
+            onClose={() => setTableEdit(null)}
+            onApply={(source) => {
+              if (draft !== tableEdit.table.source) {
+                onLinkError('表格编辑期间文档已更新，请重新打开表格编辑。')
+              } else if (source !== draft) {
+                onDraftChange(source)
+                onLinkError('表格已更新，点击 Save 保存到文件。')
+              }
+              setTableEdit(null)
+            }}
+          />
+        )}
         {message && <p className="reader__message">{message}</p>}
         {!isReadOnly && mode === 'edit' ? (
           <div className="markdown-editor-shell">
@@ -1106,7 +1170,19 @@ function Reader({
               showsOutline && isOutlineCollapsed ? ' reader__document-layout--outline-collapsed' : ''
             }`}
           >
-            <article ref={previewRef} className="markdown-body" dangerouslySetInnerHTML={renderedHtml} />
+            <article
+              ref={previewRef}
+              className="markdown-body"
+              dangerouslySetInnerHTML={renderedHtml}
+              onClick={(event) => {
+                const target = (event.target as Element).closest<HTMLButtonElement>('button[data-table-rows]')
+                if (!target || isReadOnly || isPresentation) return
+                const columns = target.nextElementSibling?.querySelector('thead tr')?.children.length ?? 0
+                const lines = target.dataset.tableRows?.split(',').map(Number) ?? []
+                const table = readEditableTable(draft, lines, columns)
+                if (table) setTableEdit({ path: file.path, table })
+              }}
+            />
             {showsOutline && (
               <aside className={`document-outline${isOutlineCollapsed ? ' document-outline--collapsed' : ''}`} aria-label="Document outline">
               <div className="document-outline__header">
@@ -1161,6 +1237,7 @@ export default function App(): ReactElement {
   const [isSaving, setIsSaving] = useState(false)
   const [hasExternalConflict, setHasExternalConflict] = useState(false)
   const [message, setMessage] = useState('')
+  const [anchorRequest, setAnchorRequest] = useState<DocumentAnchorRequest | null>(null)
   const [isPresentation, setIsPresentation] = useState(false)
   const saveInFlightRef = useRef(false)
   const currentFilePathRef = useRef<string | null>(null)
@@ -1261,9 +1338,15 @@ export default function App(): ReactElement {
     [changePresentationMode]
   )
 
+  useEffect(() => window.markdownReader.onDocumentAnchor((request) => {
+    setAnchorRequest(request)
+    setMode('preview')
+  }), [])
+
   useEffect(
     () =>
       window.markdownReader.onFileOpened((openedFile) => {
+        setAnchorRequest(null)
         currentFilePathRef.current = openedFile.path
         latestDraftRef.current = openedFile.content
         failedAutoSaveRef.current = null
@@ -1492,6 +1575,8 @@ export default function App(): ReactElement {
             isSaving={isSaving}
             hasExternalConflict={hasExternalConflict}
             message={message}
+            anchorRequest={anchorRequest}
+            onLinkError={setMessage}
             onDraftChange={setDraft}
             onModeChange={setMode}
             onSave={saveCurrentFile}
@@ -1514,6 +1599,8 @@ export default function App(): ReactElement {
         isSaving={isSaving}
         hasExternalConflict={hasExternalConflict}
         message={message}
+        anchorRequest={anchorRequest}
+        onLinkError={setMessage}
         onDraftChange={setDraft}
         onModeChange={setMode}
         onSave={saveCurrentFile}

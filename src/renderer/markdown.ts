@@ -11,6 +11,7 @@ import { tableLayout } from './tableLayout'
 
 type MarkdownEnv = {
   baseDirectory?: string
+  tableSourceLines?: number[]
   mathHtml?: string[]
   mathTokenPrefix?: string
 }
@@ -35,6 +36,8 @@ const md = new MarkdownIt({
 })
 
 md.use(tableLayout)
+const validateLink = md.validateLink.bind(md)
+md.validateLink = (url) => /^file:\/\//i.test(url) || validateLink(url)
 
 function renderMath(source: string, displayMode: boolean): string {
   try {
@@ -60,7 +63,22 @@ function mathBlockRule(state: StateBlock, startLine: number, endLine: number, si
   const start = state.bMarks[startLine] + state.tShift[startLine]
   const max = state.eMarks[startLine]
 
-  if (state.src.slice(start, max).trim() !== '$$') {
+  // 部分导出文档用 center 包裹公式，矩阵的列分隔符经过 HTML 转义。
+  const line = state.src.slice(start, max).trim()
+  const centered = /^<center>\s*\$(?!\$)(.+?)\$\s*<\/center>$/i.exec(line)
+  const centeredSource = centered?.[1].trim()
+  if (centeredSource) {
+    if (!silent) {
+      const token = state.push('math_block', 'math', 0)
+      token.block = true
+      token.content = centeredSource.replace(/&amp;|&#0*38;|&#x0*26;/gi, '&')
+      token.map = [startLine, startLine + 1]
+      state.line = startLine + 1
+    }
+    return true
+  }
+
+  if (line !== '$$') {
     return false
   }
 
@@ -247,12 +265,15 @@ md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
     token.attrSet('rel', 'noreferrer')
   }
 
+  if (!/^https?:\/\//i.test(href) && !token.attrGet('title')) {
+    try { token.attrSet('title', decodeURI(href)) } catch { token.attrSet('title', href) }
+  }
   return self.renderToken(tokens, index, options)
 }
 
-export function renderMarkdown(content: string, baseDirectory: string): string {
-  const env: MarkdownEnv = { baseDirectory }
-  const html = md.render(normalizeMarkdownTables(content), env)
+export function renderMarkdown(content: string, baseDirectory: string, editTables = false): string {
+  const env: MarkdownEnv = { baseDirectory, tableSourceLines: editTables ? [] : undefined }
+  const html = md.render(normalizeMarkdownTables(content, env.tableSourceLines), env)
 
   const sanitized = DOMPurify.sanitize(html, {
     ADD_TAGS: ['input'],
@@ -265,7 +286,7 @@ export function renderMarkdown(content: string, baseDirectory: string): string {
       'checked',
       'disabled'
     ],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|data:image\/|mdr-file:)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|file|data:image\/|mdr-file:)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
   })
 
   // KaTeX output is generated from plain formula text by KaTeX itself. Inject it

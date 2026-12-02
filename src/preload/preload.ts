@@ -39,6 +39,9 @@ export type MarkdownReaderApi = {
   setPresentationMode: (enabled: boolean) => Promise<boolean>
   getRecentItems: () => Promise<RecentItem[]>
   openRecentItem: (recentPath: string) => Promise<void>
+  showDocumentLinkMenu: (href: string, text: string) => Promise<void>
+  openDocumentLink: (href: string) => Promise<{ error: string | null }>
+  onDocumentAnchor: (callback: (request: { path: string; anchor: string }) => void) => () => void
   readFile: (filePath: string) => Promise<MarkdownFile | null>
   saveFile: (filePath: string, content: string) => Promise<MarkdownFile>
   saveNewFile: (content: string, defaultDirectory?: string) => Promise<MarkdownFile | null>
@@ -60,6 +63,13 @@ const api: MarkdownReaderApi = {
   setPresentationMode: (enabled) => ipcRenderer.invoke('set-presentation-mode', enabled),
   getRecentItems: () => ipcRenderer.invoke('get-recent-items'),
   openRecentItem: (recentPath) => ipcRenderer.invoke('open-recent-item', recentPath),
+  showDocumentLinkMenu: (href, text) => ipcRenderer.invoke('show-document-link-menu', href, text),
+  openDocumentLink: (href) => ipcRenderer.invoke('open-document-link', href),
+  onDocumentAnchor: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, request: { path: string; anchor: string }): void => callback(request)
+    ipcRenderer.on('document-anchor-requested', listener)
+    return () => { ipcRenderer.removeListener('document-anchor-requested', listener) }
+  },
   readFile: (filePath) => ipcRenderer.invoke('read-markdown-file', filePath),
   saveFile: (filePath, content) => ipcRenderer.invoke('save-markdown-file', filePath, content),
   saveNewFile: (content, defaultDirectory) => ipcRenderer.invoke('save-new-markdown-file', content, defaultDirectory),

@@ -95,17 +95,21 @@ function closesFence(line: string, fence: Fence): boolean {
  * 兼容缺少表头分隔行的管道表格，但不修改原始文档内容。
  * 仅当连续行首尾都有竖线、列数一致且不在代码块内时才补充分隔行。
  */
-export function normalizeMarkdownTables(content: string): string {
+export function normalizeMarkdownTables(content: string, sourceLines?: number[]): string {
   const newline = content.match(/\r\n|\n|\r/)?.[0] ?? '\n'
   const lines = content.split(/\r\n|\n|\r/)
   const output: string[] = []
+  const pushLine = (index: number): void => {
+    output.push(lines[index])
+    sourceLines?.push(index)
+  }
   let fence: Fence | null = null
 
   for (let index = 0; index < lines.length; ) {
     const line = lines[index]
 
     if (fence) {
-      output.push(line)
+      pushLine(index)
 
       if (closesFence(line, fence)) {
         fence = null
@@ -119,7 +123,7 @@ export function normalizeMarkdownTables(content: string): string {
 
     if (openingFence) {
       fence = openingFence
-      output.push(line)
+      pushLine(index)
       index += 1
       continue
     }
@@ -127,7 +131,7 @@ export function normalizeMarkdownTables(content: string): string {
     const firstRow = parseTableRow(line)
 
     if (!firstRow) {
-      output.push(line)
+      pushLine(index)
       index += 1
       continue
     }
@@ -152,13 +156,14 @@ export function normalizeMarkdownTables(content: string): string {
       rows.every((row) => row.cells.length === columnCount) &&
       !rows.some(isDelimiterRow)
 
-    output.push(line)
+    pushLine(index)
 
     if (isCompatibleTable) {
       output.push(`${firstRow.indentation}|${Array(columnCount).fill('---').join('|')}|`)
+      sourceLines?.push(-1)
     }
 
-    output.push(...lines.slice(index + 1, end))
+    for (let row = index + 1; row < end; row += 1) pushLine(row)
     index = end
   }
 

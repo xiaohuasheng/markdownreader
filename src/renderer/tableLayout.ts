@@ -47,6 +47,20 @@ export function tableLayout(md: MarkdownIt): void {
       }
     }
   })
-  md.renderer.rules.table_open = () => '<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动"><table>\n'
+  md.renderer.rules.table_open = (tokens, index, _options, env) => {
+    const token = tokens[index]
+    const lines: number[] | undefined = env.tableSourceLines
+    const rows: number[] = []
+    if (lines && token.level === 0) {
+      for (let cursor = index + 1; cursor < tokens.length && tokens[cursor].type !== 'table_close'; cursor += 1) {
+        const row = tokens[cursor]
+        if (row.type === 'tr_open' && row.map) rows.push(lines[row.map[0]])
+      }
+    }
+    const button = rows.length
+      ? `<button class="markdown-table-edit" type="button" data-table-rows="${rows.join(',')}">编辑表格</button>`
+      : ''
+    return button + '<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动"><table>\n'
+  }
   md.renderer.rules.table_close = () => '</table></div>\n'
 }
